@@ -32,7 +32,7 @@ import kotlin.math.sqrt
  *
  * This is the same damped oscillator with a non-zero initial velocity, solved in closed form:
  *
- *     x(t) = 1 - e^(-zeta*w0*t) * (cos(wd*t) - ((v0 + zeta*w0) / wd) * sin(wd*t))
+ *     x(t) = 1 - e^(-zeta*w0*t) * (cos(wd*t) - ((v0 - zeta*w0) / wd) * sin(wd*t))
  *
  * for the underdamped case, with the critically damped and overdamped solutions alongside. It is
  * evaluated on the animator's clock like [SpringInterpolator], so a call site keeps its shape: ask
@@ -64,7 +64,7 @@ class OmniGestureSpring private constructor(
         return when {
             zeta < 1f -> {
                 val decay = exp(-zeta * w0 * t)
-                1f - decay * (cos(wd * t) - ((startVelocity + zeta * w0) / wd) * sin(wd * t))
+                1f - decay * (cos(wd * t) - ((startVelocity - zeta * w0) / wd) * sin(wd * t))
             }
 
             abs(zeta - 1f) < 1e-4f -> {
@@ -131,7 +131,7 @@ class OmniGestureSpring private constructor(
         /** The folder: lighter than the drawer, and it does not pass its target at all. */
         private const val FOLDER_STIFFNESS = 240f
         private const val FOLDER_DAMPING = 30f
-        private const val FOLDER_OVERSHOOT = 0f
+        private const val FOLDER_OVERSHOOT = 0.005f
 
         /** Beyond this the release is a flick, and the spring is already as fast as it should be. */
         private const val MAX_START_VELOCITY = 6f
