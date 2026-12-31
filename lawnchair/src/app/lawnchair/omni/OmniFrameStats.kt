@@ -56,6 +56,9 @@ object OmniFrameStats {
     /** A frame that misses the budget by more than this share of it counts as jank. */
     private const val JANK_FACTOR = 1.5f
 
+    /** 60 Hz for the budget: the launcher's transitions are judged against the display's frame. */
+    private const val FRAME_BUDGET_NANOS = 16_666_667L
+
     private var view: TextView? = null
     private var running = false
     private val intervals = LongArray(WINDOW)
@@ -63,6 +66,12 @@ object OmniFrameStats {
     private var cursor = 0
     private var lastFrameNanos = 0L
     private var framesSinceRefresh = 0
+
+    // Totals since the last reset. A rolling window mixes idle frames with a transition, so the
+    // worst frame of a swipe can scroll out of it before the screenshot; these cannot.
+    private var totalFrames = 0
+    private var totalJank = 0
+    private var worstSinceReset = 0L
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -72,6 +81,10 @@ object OmniFrameStats {
                 cursor = (cursor + 1) % WINDOW
                 count = minOf(count + 1, WINDOW)
                 framesSinceRefresh++
+                val interval = frameTimeNanos - lastFrameNanos
+                totalFrames++
+                if (interval > worstSinceReset) worstSinceReset = interval
+                if (interval > FRAME_BUDGET_NANOS * JANK_FACTOR) totalJank++
                 if (framesSinceRefresh >= REFRESH_EVERY) {
                     framesSinceRefresh = 0
                     update()
@@ -132,6 +145,9 @@ object OmniFrameStats {
         count = 0
         cursor = 0
         framesSinceRefresh = 0
+        totalFrames = 0
+        totalJank = 0
+        worstSinceReset = 0L
         view?.text = "measuring..."
     }
 
@@ -146,22 +162,28 @@ object OmniFrameStats {
         val p50 = sorted[(count * 0.50).toInt()] / 1_000_000f
         val p95 = sorted[(count * 0.95).toInt().coerceAtMost(count - 1)] / 1_000_000f
         val worst = sorted[count - 1] / 1_000_000f
-        val budget = 16_666_667L
         var janky = 0
         for (i in 0 until count) {
-            if (intervals[i] > budget * JANK_FACTOR) janky++
+            if (intervals[i] > FRAME_BUDGET_NANOS * JANK_FACTOR) janky++
         }
         val jankPct = janky * 100f / count
         val fps = if (p50 > 0f) 1000f / p50 else 0f
+        val sinceResetMax = worstSinceReset / 1_000_000f
+        val sinceResetPct = if (totalFrames > 0) totalJank * 100f / totalFrames else 0f
         text.text = String.format(
             Locale.US,
-            "p50 %.1f ms  p95 %.1f ms  max %.0f ms  jank %.1f%%  %.0f fps  n=%d",
+            "last %d frames: p50 %.1f  p95 %.1f  max %.0f  jank %.1f%%  %.0f fps\n" +
+                "since reset: %d frames, max %.0f ms, jank %d (%.1f%%)",
+            count,
             p50,
             p95,
             max(worst, 0f),
             jankPct,
             fps,
-            count,
+            totalFrames,
+            sinceResetMax,
+            totalJank,
+            sinceResetPct,
         )
     }
 
