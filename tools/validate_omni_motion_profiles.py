@@ -1,185 +1,224 @@
 #!/usr/bin/env python3
-"""Validate OmniMotionProfile cubic-Bezier curves without Android dependencies.
+"""Validate Omni motion directions without Android dependencies.
 
 Run from the repository root:
     python3 tools/validate_omni_motion_profiles.py
 
-The reported velocity/acceleration/jerk values are normalized curve-shape metrics,
-not device frame-time or physical-motion measurements.
+Motion is a spring, not a cubic-bezier easing curve. Material replaced easing plus duration with a
+spring physics system (M3 Expressive, May 2025); a spring is what gives a transition its settle, and
+the settle is what makes it read as current. A monotonic ease-out can slow down but cannot arrive.
+
+So this guard checks the properties that make a direction safe to ship, using the same analytic
+damped-oscillator solution the Kotlin runtime uses:
+
+  * full-screen geometry overshoots by at most 6% (an app window that bounces past the screen edge
+    reads as a bug, not as physics);
+  * full-screen geometry settles between 300 and 550 ms (shorter is abrupt, longer is sluggish);
+  * element springs may overshoot more, but never past 20%;
+  * the effects clock (colour and opacity) finishes in 300 ms or less;
+  * closing is shorter than opening, as AOSP does (250 ms vs 500 ms for an app launch);
+  * entry stagger stays at 20 ms or less.
+
+The reported numbers are analytic curve properties, not device frame-time measurements.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import sys
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-NUMBER = r"([+-]?(?:\d+(?:\.\d*)?|\.\d+))f?"
-CURVE_RE = re.compile(
-    r"private\s+val\s+(\w+)\s*=\s*PathInterpolator\(\s*"
-    + NUMBER + r"\s*,\s*" + NUMBER + r"\s*,\s*"
-    + NUMBER + r"\s*,\s*" + NUMBER + r"\s*\)"
-)
-EXPECTED_CONTEXTS = ("AppLaunch", "DrawerSettle", "FolderClose")
-EXPECTED_STYLES = ("fusion", "pixel", "ios", "samsung")
-DURATION_FACTORS = {"fusion": 1.0}
-DURATION_PROBES_MS = (1, 60, 100, 120, 180, 300, 500, 1000)
+DIRECTION_RE = re.compile(r"val\s+([A-Z_]+)\s*=\s*OmniDirection\((.*?)\n\s{4}\)", re.S)
+SPRING_RE = re.compile(r"OmniSpring\(\s*([0-9.]+)f?\s*,\s*([0-9.]+)f?\s*(?:,\s*([0-9.]+)f?\s*)?\)")
+ID_RE = re.compile(r'id\s*=\s*"([a-z]+)"')
+INT_RE = r"\b{}\s*=\s*([0-9]+)"
+FLOAT_RE = r"\b{}\s*=\s*([0-9.]+)f?"
+
+SCREEN_MAX_OVERSHOOT = 0.06
+ELEMENT_MAX_OVERSHOOT = 0.20
+SPATIAL_MIN_MS = 300
+SPATIAL_MAX_MS = 550
+EFFECTS_MAX_MS = 300
+STAGGER_MAX_MS = 20
+SETTLE_FRACTION = 0.995
 
 
-def cubic(p0: float, p1: float, p2: float, p3: float, t: float) -> float:
-    one_minus_t = 1.0 - t
-    return (
-        one_minus_t ** 3 * p0
-        + 3.0 * one_minus_t ** 2 * t * p1
-        + 3.0 * one_minus_t * t ** 2 * p2
-        + t ** 3 * p3
+def spring_value(t_seconds: float, stiffness: float, damping: float, mass: float = 1.0) -> float:
+    """Analytic damped harmonic oscillator, 0 -> 1. Mirrors OmniSpring.valueAt in Kotlin."""
+    if t_seconds <= 0:
+        return 0.0
+    w0 = math.sqrt(stiffness / mass)
+    zeta = damping / (2.0 * math.sqrt(stiffness * mass))
+    if zeta < 1.0:
+        wd = w0 * math.sqrt(1.0 - zeta * zeta)
+        return 1.0 - math.exp(-zeta * w0 * t_seconds) * (
+            math.cos(wd * t_seconds) + (zeta * w0 / wd) * math.sin(wd * t_seconds)
+        )
+    return 1.0 - math.exp(-w0 * t_seconds) * (1.0 + w0 * t_seconds)
+
+
+def settle_ms(stiffness: float, damping: float, fraction: float = SETTLE_FRACTION) -> int:
+    """Last time the motion is outside the settle band. Scanned: a spring crosses its target."""
+    last = 0
+    for ms in range(0, 2501):
+        if abs(1.0 - spring_value(ms / 1000.0, stiffness, damping)) > 1.0 - fraction:
+            last = ms
+    return last + 10
+
+
+def peak(stiffness: float, damping: float) -> float:
+    return max(spring_value(ms / 1000.0, stiffness, damping) for ms in range(0, 2000, 2))
+
+
+def parse_directions(source: str) -> Dict[str, dict]:
+    directions: Dict[str, dict] = {}
+    for name, body in DIRECTION_RE.findall(source):
+        spring_match = SPRING_RE.search(body)
+        screen = SPRING_RE.search(body)
+        element = None
+        # screen= and element= are separate fields; take them positionally
+        springs = SPRING_RE.findall(body)
+        if len(springs) < 2:
+            raise ValueError("{}: expected a screen and an element spring".format(name))
+        screen = (float(springs[0][0]), float(springs[0][1]))
+        element = (float(springs[1][0]), float(springs[1][1]))
+        ident = ID_RE.search(body)
+        if not ident:
+            raise ValueError("{}: missing id".format(name))
+        fields = {}
+        for field, pattern in (
+            ("effectsMs", INT_RE),
+            ("closeMs", INT_RE),
+            ("staggerMs", INT_RE),
+            ("blurPx", FLOAT_RE),
+            ("wallpaperZoom", FLOAT_RE),
+        ):
+            match = re.search(pattern.format(field), body)
+            if not match:
+                raise ValueError("{}: missing {}".format(name, field))
+            fields[field] = float(match.group(1)) if pattern is FLOAT_RE else int(match.group(1))
+        directions[ident.group(1)] = {
+            "kotlin": name,
+            "screen": screen,
+            "element": element,
+            **fields,
+        }
+    return directions
+
+
+def check_direction(ident: str, d: dict) -> Tuple[List[str], List[str]]:
+    failures: List[str] = []
+    lines: List[str] = []
+
+    s_k, s_c = d["screen"]
+    e_k, e_c = d["element"]
+    s_settle = settle_ms(s_k, s_c)
+    e_settle = settle_ms(e_k, e_c)
+    s_over = peak(s_k, s_c) - 1.0
+    e_over = peak(e_k, e_c) - 1.0
+
+    lines.append(
+        "{:<9} screen k={:<5.0f} c={:<4.0f} settle={:>4}ms overshoot={:>5.1f}%   "
+        "element k={:<5.0f} c={:<4.0f} settle={:>4}ms overshoot={:>5.1f}%   "
+        "effects={:>3}ms close={:>3}ms stagger={:>2}ms".format(
+            ident, s_k, s_c, s_settle, s_over * 100,
+            e_k, e_c, e_settle, e_over * 100,
+            d["effectsMs"], d["closeMs"], d["staggerMs"],
+        )
     )
 
-
-def parameter_for_x(x: float, x1: float, x2: float) -> float:
-    """Invert a monotonic cubic Bezier's x component by bounded bisection."""
-    low, high = 0.0, 1.0
-    for _ in range(40):
-        mid = (low + high) / 2.0
-        value = cubic(0.0, x1, x2, 1.0, mid)
-        if value < x:
-            low = mid
-        else:
-            high = mid
-    return (low + high) / 2.0
-
-
-def sample_curve(points: Tuple[float, float, float, float], samples: int) -> List[float]:
-    x1, y1, x2, y2 = points
-    values = []
-    for i in range(samples):
-        x = i / (samples - 1)
-        t = parameter_for_x(x, x1, x2)
-        values.append(cubic(0.0, y1, y2, 1.0, t))
-    return values
-
-
-def curve_metrics(values: List[float]) -> Tuple[float, float, float]:
-    step = 1.0 / (len(values) - 1)
-    velocity = [(b - a) / step for a, b in zip(values, values[1:])]
-    acceleration = [(b - a) / step for a, b in zip(velocity, velocity[1:])]
-    jerk = [(b - a) / step for a, b in zip(acceleration, acceleration[1:])]
-    return (
-        max((abs(v) for v in velocity), default=0.0),
-        max((abs(v) for v in acceleration), default=0.0),
-        max((abs(v) for v in jerk), default=0.0),
-    )
+    if s_over > SCREEN_MAX_OVERSHOOT:
+        failures.append("{}: screen overshoot {:.1f}% exceeds {:.0f}%".format(
+            ident, s_over * 100, SCREEN_MAX_OVERSHOOT * 100))
+    if not SPATIAL_MIN_MS <= s_settle <= SPATIAL_MAX_MS:
+        failures.append("{}: screen settle {}ms outside {}..{}ms".format(
+            ident, s_settle, SPATIAL_MIN_MS, SPATIAL_MAX_MS))
+    if e_over > ELEMENT_MAX_OVERSHOOT:
+        failures.append("{}: element overshoot {:.1f}% exceeds {:.0f}%".format(
+            ident, e_over * 100, ELEMENT_MAX_OVERSHOOT * 100))
+    if d["effectsMs"] > EFFECTS_MAX_MS:
+        failures.append("{}: effects clock {}ms exceeds {}ms".format(
+            ident, d["effectsMs"], EFFECTS_MAX_MS))
+    if d["closeMs"] >= s_settle:
+        failures.append("{}: closing {}ms is not shorter than opening {}ms".format(
+            ident, d["closeMs"], s_settle))
+    if d["staggerMs"] > STAGGER_MAX_MS:
+        failures.append("{}: stagger {}ms exceeds {}ms".format(
+            ident, d["staggerMs"], STAGGER_MAX_MS))
+    if d["wallpaperZoom"] < 1.0:
+        failures.append("{}: wallpaper zoom {} is below 1.0".format(ident, d["wallpaperZoom"]))
+    return failures, lines
 
 
-def parse_curves(source: str) -> Dict[str, Tuple[float, float, float, float]]:
-    curves = {}
-    for match in CURVE_RE.finditer(source):
-        name = match.group(1)
-        curves[name] = tuple(float(match.group(i)) for i in range(2, 6))
-    return curves
-
-
-def parse_duration_factors(source: str) -> Dict[str, float]:
-    marker = "fun scaleFolderDuration"
-    if marker not in source:
-        raise ValueError("scaleFolderDuration() was not found")
-    block = source.split(marker, 1)[1].split("fun getRadialScaleInterpolator", 1)[0]
-    factors = {"fusion": 1.0}
-    for style, value in re.findall(
-        r"STYLE_(PIXEL|IOS|SAMSUNG)\s*->\s*([0-9]+(?:\.[0-9]+)?)f", block
-    ):
-        factors[style.lower()] = float(value)
-    if set(factors) != set(EXPECTED_STYLES):
-        raise ValueError("Could not find all four folder duration factors")
-    if "coerceAtLeast(120)" not in block:
-        raise ValueError("Folder duration no longer enforces the 120 ms minimum")
-    return factors
+def check_wiring(profile_source: str) -> List[str]:
+    failures = []
+    for member in ("fun getHomeRevealInterpolator", "fun getAppDrawerSettleInterpolator",
+                   "fun getFolderCloseInterpolator", "fun durationFor", "fun effectsDurationMs"):
+        if member not in profile_source:
+            failures.append("OmniMotionProfile is missing {}".format(member.split()[-1]))
+    return failures
 
 
 def main() -> int:
     repo_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "profile_file",
+        "direction_file",
         nargs="?",
         type=Path,
-        default=repo_root / "lawnchair/src/app/lawnchair/animation/OmniMotionProfile.kt",
-        help="path to OmniMotionProfile.kt (default: repository source path)",
+        default=repo_root / "lawnchair/src/app/lawnchair/animation/OmniDirection.kt",
+        help="path to OmniDirection.kt (default: repository source path)",
     )
-    parser.add_argument("--samples", type=int, default=1001, help="samples per curve (minimum 101)")
+    parser.add_argument(
+        "--profile-file",
+        type=Path,
+        default=repo_root / "lawnchair/src/app/lawnchair/animation/OmniMotionProfile.kt",
+        help="path to OmniMotionProfile.kt for the wiring check",
+    )
     args = parser.parse_args()
-    if args.samples < 101:
-        parser.error("--samples must be at least 101")
-    if not args.profile_file.is_file():
-        print("ERROR: profile file not found: {}".format(args.profile_file), file=sys.stderr)
+
+    if not args.direction_file.is_file():
+        print("ERROR: direction file not found: {}".format(args.direction_file), file=sys.stderr)
         return 2
 
-    source = args.profile_file.read_text(encoding="utf-8")
-    curves = parse_curves(source)
-    expected = {
-        style + context
-        for style in EXPECTED_STYLES
-        for context in EXPECTED_CONTEXTS
-    }
-    missing = sorted(expected - set(curves))
-    if missing:
-        print("ERROR: missing profile curves: " + ", ".join(missing), file=sys.stderr)
-        return 2
-
-    failures = []
-    print("Omni motion curve validation ({} samples each)".format(args.samples))
-    print("Metrics are normalized curve derivatives; not device performance measurements.")
-    print("{:<23} {:>10} {:>12} {:>12} {:>12}".format("CURVE", "MAX_V", "MAX_A", "MAX_J", "END_ERROR"))
-    for name in sorted(expected):
-        x1, y1, x2, y2 = curves[name]
-        x_values = [
-            cubic(0.0, x1, x2, 1.0, i / (args.samples - 1))
-            for i in range(args.samples)
-        ]
-        if any(b + 1e-7 < a for a, b in zip(x_values, x_values[1:])):
-            failures.append(name + ": x Bezier is not monotonic")
-        if any(v < -1e-5 or v > 1.00001 for v in (x1, y1, x2, y2)):
-            failures.append(name + ": control point is outside [0, 1]")
-        values = sample_curve((x1, y1, x2, y2), args.samples)
-        end_error = max(abs(values[0]), abs(values[-1] - 1.0))
-        if end_error > 1e-4:
-            failures.append(name + ": endpoint error exceeds tolerance")
-        if any(v < -1e-4 or v > 1.0001 for v in values):
-            failures.append(name + ": interpolated value overshoots [0, 1]")
-        if any(b + 1e-4 < a for a, b in zip(values, values[1:])):
-            failures.append(name + ": interpolated value reverses direction")
-        max_v, max_a, max_j = curve_metrics(values)
-        print("{:<23} {:>10.3f} {:>12.3f} {:>12.3f} {:>12.2e}".format(
-            name, max_v, max_a, max_j, end_error
-        ))
-
+    source = args.direction_file.read_text(encoding="utf-8")
     try:
-        factors = parse_duration_factors(source)
+        directions = parse_directions(source)
     except ValueError as error:
-        failures.append(str(error))
-        factors = {}
+        print("ERROR: {}".format(error), file=sys.stderr)
+        return 2
 
-    if factors:
-        print("\nFolder duration floor check (milliseconds; formula mirrors Kotlin implementation)")
-        print("{:<10} {}".format(
-            "STYLE", " ".join("{:>8}ms".format(base) for base in DURATION_PROBES_MS)
-        ))
-        for style in EXPECTED_STYLES:
-            durations = [max(int(base * factors[style]), 120) for base in DURATION_PROBES_MS]
-            if any(duration < 120 for duration in durations):
-                failures.append(style + ": duration fell below 120 ms")
-            print("{:<10} {}".format(
-                style, " ".join("{:>8}".format(value) for value in durations)
-            ))
+    if not directions:
+        print("ERROR: no OmniDirection definitions found", file=sys.stderr)
+        return 2
+
+    print("Omni motion direction validation (analytic springs; not device frame measurements)")
+    failures: List[str] = []
+    for ident in sorted(directions):
+        direction_failures, lines = check_direction(ident, directions[ident])
+        failures.extend(direction_failures)
+        for line in lines:
+            print(line)
+
+    print("\nLimits: screen overshoot <= {:.0f}%, screen settle {}..{}ms, element overshoot <= {:.0f}%, "
+          "effects <= {}ms, closing < opening, stagger <= {}ms".format(
+              SCREEN_MAX_OVERSHOOT * 100, SPATIAL_MIN_MS, SPATIAL_MAX_MS,
+              ELEMENT_MAX_OVERSHOOT * 100, EFFECTS_MAX_MS, STAGGER_MAX_MS))
+
+    if args.profile_file.is_file():
+        failures.extend(check_wiring(args.profile_file.read_text(encoding="utf-8")))
+    else:
+        print("WARNING: profile file not found, skipping the wiring check", file=sys.stderr)
 
     if failures:
         print("\nFAIL: {} issue(s)".format(len(failures)), file=sys.stderr)
         for failure in failures:
             print(" - " + failure, file=sys.stderr)
         return 1
-    print("\nPASS: all expected curves are bounded, monotonic, and reach both endpoints.")
+    print("\nPASS: every direction settles inside its budget with a bounded overshoot.")
     return 0
 
 
