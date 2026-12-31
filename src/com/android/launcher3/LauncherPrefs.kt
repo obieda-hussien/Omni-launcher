@@ -264,6 +264,12 @@ class LauncherPrefs(private val encryptedContext: Context) : SafeCloseable {
         val THEMED_ICONS = backedUpItem(Themes.KEY_THEMED_ICONS, false, EncryptionType.ENCRYPTED)
         @JvmField val PROMISE_ICON_IDS = backedUpItem(InstallSessionHelper.PROMISE_ICON_IDS, "")
         @JvmField val WORK_EDU_STEP = backedUpItem("showed_work_profile_edu", 0)
+
+        /**
+         * Debug-only frame-time readout for measuring the launcher on a real phone.
+         * Read exclusively by OmniFrameStats, which refuses to run outside a debug build.
+         */
+        val OMNI_FRAME_STATS = nonRestorableItem("pref_omni_frame_stats", false)
         @JvmField
         val WORKSPACE_SIZE =
             backedUpItem(DeviceGridState.KEY_WORKSPACE_SIZE, "", EncryptionType.ENCRYPTED)

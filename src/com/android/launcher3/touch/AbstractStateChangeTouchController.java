@@ -35,6 +35,7 @@ import android.animation.Animator.AnimatorListener;
 import android.animation.ValueAnimator;
 import android.view.MotionEvent;
 
+import app.lawnchair.animation.OmniGestureSpring;
 import com.android.launcher3.Launcher;
 import com.android.launcher3.LauncherAnimUtils;
 import com.android.launcher3.LauncherState;
@@ -360,7 +361,8 @@ public abstract class AbstractStateChangeTouchController
         mCurrentAnimation.setEndAction(() -> onSwipeInteractionCompleted(targetState));
         ValueAnimator anim = mCurrentAnimation.getAnimationPlayer();
         anim.setFloatValues(startProgress, endProgress);
-        updateSwipeCompleteAnimation(anim, duration, targetState, velocity, fling);
+        updateSwipeCompleteAnimation(anim, duration, targetState, velocity, fling,
+                startProgress, endProgress);
         mCurrentAnimation.dispatchOnStart();
         if (targetState == LauncherState.ALL_APPS) {
             if (mAllAppsOvershootStarted) {
@@ -374,7 +376,29 @@ public abstract class AbstractStateChangeTouchController
     }
 
     protected void updateSwipeCompleteAnimation(ValueAnimator animator, long expectedDuration,
-            LauncherState targetState, float velocity, boolean isFling) {
+            LauncherState targetState, float velocity, boolean isFling,
+            float startProgress, float endProgress) {
+        // Omni: the app drawer settles on a spring that starts with the finger's own release
+        // velocity. Everything else keeps AOSP's duration plus velocity-scaled curve.
+        //
+        // The velocity used here is the gesture's, converted to the progress scale exactly as
+        // onDragEnd() does it, and normalised by the distance still to travel: a fast flick over
+        // a short distance is a faster spring than the same flick over the whole screen.
+        //
+        // This is the same animator the drag was driving, so grabbing the drawer mid-flight
+        // cancels it and the next release re-targets from the progress the finger left behind,
+        // rather than starting a second animation alongside it.
+        if (ALL_APPS.equals(mToState) || ALL_APPS.equals(mFromState)) {
+            final float travel = endProgress - startProgress;
+            if (Math.abs(travel) > 0.01f) {
+                final float progressVelocity = velocity * mProgressMultiplier;
+                final float towardTarget = progressVelocity * Math.signum(travel);
+                final OmniGestureSpring spring = OmniGestureSpring.forDrawer(
+                        towardTarget / Math.abs(travel));
+                animator.setDuration(spring.getDurationMs()).setInterpolator(spring);
+                return;
+            }
+        }
         animator.setDuration(expectedDuration)
                 .setInterpolator(scrollInterpolatorForVelocity(velocity));
     }

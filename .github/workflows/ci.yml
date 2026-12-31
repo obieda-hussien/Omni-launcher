@@ -24,6 +24,11 @@ on:
       - 'LICENSE'
       - 'NOTICE'
   workflow_dispatch:
+    inputs:
+      omni_measurement:
+        description: 'Enable the frame-stats overlay (measurement builds for a device only)'
+        type: boolean
+        default: false
   workflow_call:
 
 jobs:
@@ -66,7 +71,7 @@ jobs:
             echo ${{ secrets.KEYSTORE }} | base64 --decode > ${{ github.workspace }}/key.jks
           fi
       - name: Build APK
-        run: ./gradlew ${{ matrix.build-variant }}
+        run: ./gradlew ${{ matrix.build-variant }} ${{ inputs.omni_measurement && '-PomniMeasurement=true' || '' }}
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:

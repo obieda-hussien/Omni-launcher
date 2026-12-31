@@ -37,6 +37,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import app.lawnchair.LawnchairApp.Companion.showQuickstepWarningIfNecessary
 import app.lawnchair.animation.OmniMotionProfile
+import app.lawnchair.omni.OmniFrameStats
 import app.lawnchair.compat.LawnchairQuickstepCompat
 import app.lawnchair.data.AppDatabase
 import app.lawnchair.data.wallpaper.service.WallpaperService
@@ -476,6 +477,14 @@ class LawnchairLauncher : QuickstepLauncher() {
         super.onResume()
         restartIfPending()
 
+        // Debug-only measurement: attaches the frame-time strip when it is switched on in
+        // Home settings > Debug menu, and takes it away again when it is not.
+        if (OmniFrameStats.isEnabled(this)) {
+            OmniFrameStats.attachIfEnabled(this)
+        } else {
+            OmniFrameStats.detach()
+        }
+
         dragLayer.viewTreeObserver.addOnDrawListener(
             object : ViewTreeObserver.OnDrawListener {
                 private var handled = false
@@ -497,6 +506,7 @@ class LawnchairLauncher : QuickstepLauncher() {
 
     override fun onDestroy() {
         super.onDestroy()
+        OmniFrameStats.detach()
         // Only actually closes if required, safe to call if not enabled
         SmartspacerClient.close()
     }

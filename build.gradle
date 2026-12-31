@@ -197,6 +197,9 @@ android {
         buildConfigField "String", "MAJOR_VERSION", "\"${majorVersion}\""
         buildConfigField "String", "COMMIT_HASH", "\"${buildCommit}\""
         buildConfigField "boolean", "ENABLE_AUTO_INSTALLS_LAYOUT", "false"
+        // Frame-time overlay for measuring the launcher on a real phone. Off unless a build is
+        // dispatched with -PomniMeasurement=true, so no published APK can carry it.
+        buildConfigField "boolean", "OMNI_MEASUREMENT", "${project.hasProperty('omniMeasurement') ? 'true' : 'false'}"
 
         manifestPlaceholders.quickstepMinSdk = quickstepMinSdk
         manifestPlaceholders.quickstepMaxSdk = quickstepMaxSdk
