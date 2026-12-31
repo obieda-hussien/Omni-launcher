@@ -108,8 +108,10 @@ jobs:
         # The emulator refuses to boot when it cannot reach adb on 5037, which the runner
         # action does not always start in time.
         run: |
-          adb start-server
-          adb devices
+          ADB="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platform-tools/adb"
+          ls -l "$ADB" || true
+          "$ADB" start-server || true
+          "$ADB" devices || true
       - name: Start an emulator and generate the profile
         # The Baseline Profile Gradle plugin in this repo predates AGP 9 and only creates
         # collect* tasks, so the profile is collected by running the generator instrumentation
