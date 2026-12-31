@@ -77,18 +77,23 @@ object OmniMotionProfile {
     }
 
     @JvmStatic
-    fun getStyle(): String = activeStyle
+    fun getStyle(): String {
+        return activeStyle
+    }
 
     @JvmStatic
-    fun getDirection(): OmniDirection = activeDirection
+    fun getDirection(): OmniDirection {
+        return activeDirection
+    }
 
     /**
      * Home reveal geometry. AOSP runs this at CONTENT_SCALE_DURATION (350 ms); the spring is
      * evaluated on that clock so the settle lands where the constant says it should.
      */
     @JvmStatic
-    fun getHomeRevealInterpolator(): Interpolator =
-        activeDirection.spatialInterpolator(OmniSurface.HOME_REVEAL)
+    fun getHomeRevealInterpolator(): Interpolator {
+        return activeDirection.spatialInterpolator(OmniSurface.HOME_REVEAL)
+    }
 
     /**
      * App-window launches, run at APP_LAUNCH_DURATION (500 ms) on the way in and
@@ -96,42 +101,54 @@ object OmniMotionProfile {
      * reveal so each surface can settle differently without adding work to the frame loop.
      */
     @JvmStatic
-    fun getAppLaunchInterpolator(): Interpolator =
-        activeDirection.spatialInterpolator(OmniSurface.APP_OPEN)
+    fun getAppLaunchInterpolator(): Interpolator {
+        return activeDirection.spatialInterpolator(OmniSurface.APP_OPEN)
+    }
 
     @JvmStatic
-    fun getAppCloseInterpolator(): Interpolator =
-        activeDirection.spatialInterpolator(OmniSurface.APP_CLOSE)
+    fun getAppCloseInterpolator(): Interpolator {
+        return activeDirection.spatialInterpolator(OmniSurface.APP_CLOSE)
+    }
 
     /** The app drawer settling after a gesture, not while the finger is down (that stays linear). */
     @JvmStatic
-    fun getAppDrawerSettleInterpolator(): Interpolator =
-        activeDirection.spatialInterpolator(OmniSurface.DRAWER_OPEN)
+    fun getAppDrawerSettleInterpolator(): Interpolator {
+        return activeDirection.spatialInterpolator(OmniSurface.DRAWER_OPEN)
+    }
 
     @JvmStatic
-    fun getDrawerCloseInterpolator(): Interpolator =
-        activeDirection.spatialInterpolator(OmniSurface.DRAWER_CLOSE)
+    fun getDrawerCloseInterpolator(): Interpolator {
+        return activeDirection.spatialInterpolator(OmniSurface.DRAWER_CLOSE)
+    }
 
     /** Closing motion is tuned independently from opening motion, and is always shorter. */
     @JvmStatic
-    fun getFolderCloseInterpolator(): Interpolator =
-        activeDirection.spatialInterpolator(OmniSurface.FOLDER_CLOSE)
+    fun getFolderCloseInterpolator(): Interpolator {
+        return activeDirection.spatialInterpolator(OmniSurface.FOLDER_CLOSE)
+    }
 
     @JvmStatic
-    fun getFolderOpenInterpolator(): Interpolator =
-        activeDirection.spatialInterpolator(OmniSurface.FOLDER_OPEN)
+    fun getFolderOpenInterpolator(): Interpolator {
+        return activeDirection.spatialInterpolator(OmniSurface.FOLDER_OPEN)
+    }
 
     /** Colour and opacity ride the effects clock, which always finishes before geometry. */
     @JvmStatic
-    fun getEffectsInterpolator(): Interpolator = activeDirection.effectsInterpolator()
+    fun getEffectsInterpolator(): Interpolator {
+        return activeDirection.effectsInterpolator()
+    }
 
     /** The duration this direction wants for a surface, so a call site can stop guessing. */
     @JvmStatic
-    fun durationFor(surface: OmniSurface): Int = activeDirection.spatialMs(surface)
+    fun durationFor(surface: OmniSurface): Int {
+        return activeDirection.spatialMs(surface)
+    }
 
     /** Milliseconds the effects clock should take: 150-300 ms, never longer than geometry. */
     @JvmStatic
-    fun effectsDurationMs(): Int = activeDirection.effectsMs
+    fun effectsDurationMs(): Int {
+        return activeDirection.effectsMs
+    }
 
     /**
      * Give each profile a subtle duration character while keeping Fusion's existing timing.
@@ -150,5 +167,7 @@ object OmniMotionProfile {
 
     /** Radial reveal is not spring-owned yet; keep the legacy curve so nothing regresses here. */
     @JvmStatic
-    fun getRadialScaleInterpolator(): Interpolator = legacyRadial
+    fun getRadialScaleInterpolator(): Interpolator {
+        return legacyRadial
+    }
 }
