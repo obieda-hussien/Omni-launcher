@@ -124,9 +124,11 @@ jobs:
           disable-animations: false
           emulator-boot-timeout: 900
           script: |
+            set -x
+            ./gradlew :lawnchair:installLawnWithQuickstepGithubNonMinifiedRelease || ./gradlew :lawnchair:installLawnWithQuickstepGithubRelease
             adb shell cmd package set-home-activity app.lawnchair/.Launcher || true
-            ./gradlew :baseline-profile:connectedLawnWithQuickstepGithubNonMinifiedReleaseAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile
+            adb shell cmd package set-home-activity app.lawnchair/.Launcher/.Launcher || true
+            ./gradlew :baseline-profile:connectedLawnWithQuickstepGithubNonMinifiedReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile
       - name: Show what was produced
         run: |
           find . -path ./build -prune -o \( -name "baseline-prof*.txt" -o -name "*.prof" \) -print | head -20
