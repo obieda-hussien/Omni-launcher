@@ -66,10 +66,12 @@ class OmniGestureSpring private constructor(
                 val decay = exp(-zeta * w0 * t)
                 1f - decay * (cos(wd * t) - ((startVelocity + zeta * w0) / wd) * sin(wd * t))
             }
+
             abs(zeta - 1f) < 1e-4f -> {
                 val b = startVelocity - w0
                 1f + (-1f + b * t) * exp(-w0 * t)
             }
+
             else -> {
                 val s = w0 * sqrt(zeta * zeta - 1f)
                 val r1 = -zeta * w0 + s

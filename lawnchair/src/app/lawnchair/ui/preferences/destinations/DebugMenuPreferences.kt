@@ -76,18 +76,20 @@ fun DebugMenuPreferences(
                 )
             }
 
-            if (BuildConfig.OMNI_MEASUREMENT) PreferenceGroup(heading = "Measurement") {
-                SwitchPreference(
-                    checked = frameStatsEnabled.value,
-                    onCheckedChange = { on ->
-                        frameStatsEnabled.value = on
-                        LauncherPrefs.get(context).put(LauncherPrefs.OMNI_FRAME_STATS, on)
-                    },
-                    label = "Frame stats overlay",
-                    description = "Shows p50, p95, worst frame, jank share and fps for the last " +
-                        "five seconds, in the top strip of the launcher. Tap the strip to reset. " +
-                        "Debug builds only.",
-                )
+            if (BuildConfig.OMNI_MEASUREMENT) {
+                PreferenceGroup(heading = "Measurement") {
+                    SwitchPreference(
+                        checked = frameStatsEnabled.value,
+                        onCheckedChange = { on ->
+                            frameStatsEnabled.value = on
+                            LauncherPrefs.get(context).put(LauncherPrefs.OMNI_FRAME_STATS, on)
+                        },
+                        label = "Frame stats overlay",
+                        description = "Shows p50, p95, worst frame, jank share and fps for the " +
+                            "last five seconds, in the top strip of the launcher. Tap the strip " +
+                            "to reset. Measurement builds only.",
+                    )
+                }
             }
 
             PreferenceGroup(heading = "Debug flags") {
