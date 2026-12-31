@@ -269,6 +269,10 @@ android {
             resValue("string", "derived_app_name", "Omni Launcher")
             minifyEnabled true
             shrinkResources true
+            // Macrobenchmark and the baseline profile collector can only read profiles from a
+            // profileable build; without this the collector reports that the process never
+            // flushed a profile. It adds <profileable android:shell="true"/> to the manifest.
+            profileable true
             proguardFiles proguardFilesFromAosp + "proguard.pro"
         }
     }
