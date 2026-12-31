@@ -236,7 +236,11 @@ class AllAppsSearchInput(context: Context, attrs: AttributeSet?) :
                 if (input.text.isNullOrEmpty()) {
                     searchAlgorithm?.doZeroStateSearch(this)
                 }
-                if (input.text.toString() == "/lawnchairdebug") {
+                // Accepted with or without the leading slash: the slash is easy to lose on a
+                // phone keyboard, and a command that silently does nothing is worse than one that
+                // has a second spelling.
+                val typed = input.text.toString().trim()
+                if (typed == "/lawnchairdebug" || typed == "lawnchairdebug") {
                     val enableDebugMenu = prefs.enableDebugMenu
                     enableDebugMenu.set(!enableDebugMenu.get())
                     launcher.stateManager.goToState(LauncherState.NORMAL)

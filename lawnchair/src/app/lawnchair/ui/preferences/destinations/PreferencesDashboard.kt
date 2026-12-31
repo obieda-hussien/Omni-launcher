@@ -237,7 +237,9 @@ fun RowScope.PreferencesOverflowMenu(
     val highlightColor = MaterialTheme.colorScheme.surfaceColorAtElevation(4.dp)
     val highlightShape = MaterialTheme.shapes.large
 
-    if (enableDebug) {
+    // A measurement build has to be usable by someone who has never seen the code word, so the
+    // debug screen is simply there; in every other build it stays behind the switch.
+    if (enableDebug || BuildConfig.OMNI_MEASUREMENT) {
         ClickableIcon(
             imageVector = Icons.Rounded.Build,
             onClick = { onNavigate(DebugMenu) },
