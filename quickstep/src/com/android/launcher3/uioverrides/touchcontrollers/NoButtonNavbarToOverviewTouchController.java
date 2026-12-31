@@ -201,9 +201,10 @@ public class NoButtonNavbarToOverviewTouchController extends PortraitStatesTouch
 
     @Override
     protected void updateSwipeCompleteAnimation(ValueAnimator animator, long expectedDuration,
-            LauncherState targetState, float velocity, boolean isFling) {
+            LauncherState targetState, float velocity, boolean isFling,
+            float startProgress, float endProgress) {
         super.updateSwipeCompleteAnimation(animator, expectedDuration, targetState, velocity,
-                isFling);
+                isFling, startProgress, endProgress);
         if (targetState == HINT_STATE) {
             // Normally we compute the duration based on the velocity and distance to the given
             // state, but since the hint state tracks the entire screen without a clear endpoint, we

@@ -112,9 +112,10 @@ public class TwoButtonNavbarTouchController extends AbstractStateChangeTouchCont
 
     @Override
     protected void updateSwipeCompleteAnimation(ValueAnimator animator, long expectedDuration,
-            LauncherState targetState, float velocity, boolean isFling) {
+            LauncherState targetState, float velocity, boolean isFling,
+            float startProgress, float endProgress) {
         super.updateSwipeCompleteAnimation(animator, expectedDuration, targetState,
-                velocity, isFling);
+                velocity, isFling, startProgress, endProgress);
         mFinishFastOnSecondTouch = !mIsTransposed && mFromState == NORMAL;
 
         if (targetState == HINT_STATE_TWO_BUTTON) {
