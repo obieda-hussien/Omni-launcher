@@ -107,12 +107,13 @@ jobs:
       - name: Find the generation task
         id: find
         run: |
-          TASK=$(./gradlew :baseline-profile:tasks --all -q \
-            | grep -oE "generate[A-Za-z]*BaselineProfile" | head -1)
+          # `-q` hides the task listing, which is why the first attempt found nothing.
+          ./gradlew :baseline-profile:tasks --all --console=plain > tasks.txt 2>&1 || true
+          grep -iE "generate.*[Bb]aselineProfile" tasks.txt | head -10 || true
+          TASK=$(grep -oE "generate[A-Za-z]*BaselineProfile" tasks.txt | head -1)
           echo "task=$TASK" >> "$GITHUB_OUTPUT"
-          echo "generation task: ${TASK:-none found}"
+          test -n "$TASK" || { echo "ERROR: no baseline profile task found"; exit 1; }
       - name: Generate the baseline profile
-        if: steps.find.outputs.task != ''
         run: ./gradlew :baseline-profile:${{ steps.find.outputs.task }}
       - name: Upload the profile
         uses: actions/upload-artifact@v6
@@ -121,7 +122,6 @@ jobs:
           path: |
             baseline-profile/src/**/generated/baselineProfiles/**
             src/**/generated/baselineProfiles/**
-            baseline-profile/build/outputs/**
           if-no-files-found: error
 
   check-style:
