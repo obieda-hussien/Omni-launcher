@@ -128,6 +128,10 @@ jobs:
             ./gradlew installLawnWithQuickstepGithubNonMinifiedRelease || ./gradlew installLawnWithQuickstepGithubRelease
             adb shell cmd package set-home-activity app.lawnchair/.Launcher || true
             adb shell cmd package set-home-activity app.lawnchair/.Launcher/.Launcher || true
+            # The profile collector needs a cold process: if the launcher is already running it
+            # never flushes, which is the failure this job hit at first.
+            adb shell am force-stop app.lawnchair || true
+            adb shell pm list packages | grep lawnchair || true
             ./gradlew :baseline-profile:connectedLawnWithQuickstepGithubNonMinifiedReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile
       - name: Show what was produced
         run: |
