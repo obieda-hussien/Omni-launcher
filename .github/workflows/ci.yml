@@ -125,7 +125,7 @@ jobs:
           emulator-boot-timeout: 900
           script: |
             set -x
-            ./gradlew :lawnchair:installLawnWithQuickstepGithubNonMinifiedRelease || ./gradlew :lawnchair:installLawnWithQuickstepGithubRelease
+            ./gradlew installLawnWithQuickstepGithubNonMinifiedRelease || ./gradlew installLawnWithQuickstepGithubRelease
             adb shell cmd package set-home-activity app.lawnchair/.Launcher || true
             adb shell cmd package set-home-activity app.lawnchair/.Launcher/.Launcher || true
             ./gradlew :baseline-profile:connectedLawnWithQuickstepGithubNonMinifiedReleaseAndroidTest -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile
