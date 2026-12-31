@@ -16,6 +16,7 @@
 package app.lawnchair.animation
 
 import android.view.animation.Interpolator
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
@@ -66,7 +67,8 @@ class OmniSpring(
         var last = 0
         var ms = 0
         while (ms <= 2500) {
-            if (kotlin.math.abs(1f - valueAt(ms.toFloat())) > 1f - fraction) last = ms
+            val error = abs(1f - valueAt(ms.toFloat()))
+            if (error > 1f - fraction) last = ms
             ms += 1
         }
         return last + 10
@@ -97,16 +99,19 @@ class SpringInterpolator(
     private val durationMs: Int,
     private val spring: OmniSpring,
 ) : Interpolator {
-    override fun getInterpolation(input: Float): Float =
-        spring.valueAt(input * durationMs)
+    override fun getInterpolation(input: Float): Float {
+        return spring.valueAt(input * durationMs)
+    }
 
     companion object {
         /** A spring curve that never overshoots, for full-screen surfaces. */
-        fun screen(durationMs: Int, stiffness: Float = 280f, damping: Float = 26f): Interpolator =
-            SpringInterpolator(durationMs, OmniSpring(stiffness, damping))
+        fun screen(durationMs: Int, stiffness: Float = 280f, damping: Float = 26f): Interpolator {
+            return SpringInterpolator(durationMs, OmniSpring(stiffness, damping))
+        }
 
         /** A spring with a visible settle, for elements that may overshoot. */
-        fun element(durationMs: Int, stiffness: Float = 260f, damping: Float = 14f): Interpolator =
-            SpringInterpolator(durationMs, OmniSpring(stiffness, damping))
+        fun element(durationMs: Int, stiffness: Float = 260f, damping: Float = 14f): Interpolator {
+            return SpringInterpolator(durationMs, OmniSpring(stiffness, damping))
+        }
     }
 }
