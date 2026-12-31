@@ -104,25 +104,29 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: gradle/actions/setup-gradle@v5
-      - name: Find the generation task
-        id: find
+      - name: Start an emulator and generate the profile
+        # The Baseline Profile Gradle plugin in this repo predates AGP 9 and only creates
+        # collect* tasks, so the profile is collected by running the generator instrumentation
+        # test on an emulator directly instead of through the plugin's generate task.
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          disable-animations: false
+          script: |
+            adb shell cmd package set-home-activity app.lawnchair/.Launcher || true
+            ./gradlew :baseline-profile:connectedLawnWithQuickstepGithubNonMinifiedReleaseAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile
+      - name: Show what was produced
         run: |
-          # `-q` hid the listing on the first attempt; the module listing can also fail on its own,
-          # so both are captured and printed before the name is searched for.
-          ./gradlew :baseline-profile:tasks --all --console=plain > tasks.txt 2>&1 || true
-          ./gradlew tasks --all --console=plain >> tasks.txt 2>&1 || true
-          echo "--- lines mentioning baseline ---"
-          grep -iE "baseline" tasks.txt | head -30 || true
-          TASK=$(grep -oiE "generate[A-Za-z]*BaselineProfile" tasks.txt | head -1)
-          echo "task=$TASK" >> "$GITHUB_OUTPUT"
-          test -n "$TASK" || { echo "ERROR: no baseline profile task found"; tail -60 tasks.txt; exit 1; }
-      - name: Generate the baseline profile
-        run: ./gradlew :baseline-profile:${{ steps.find.outputs.task }}
+          find . -path ./build -prune -o \( -name "baseline-prof*.txt" -o -name "*.prof" \) -print | head -20
       - name: Upload the profile
         uses: actions/upload-artifact@v6
         with:
           name: baseline-profile
           path: |
+            **/baseline-prof*.txt
             baseline-profile/src/**/generated/baselineProfiles/**
             src/**/generated/baselineProfiles/**
           if-no-files-found: error
