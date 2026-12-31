@@ -104,6 +104,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: gradle/actions/setup-gradle@v5
+      - name: Start the adb daemon first
+        # The emulator refuses to boot when it cannot reach adb on 5037, which the runner
+        # action does not always start in time.
+        run: |
+          adb start-server
+          adb devices
       - name: Start an emulator and generate the profile
         # The Baseline Profile Gradle plugin in this repo predates AGP 9 and only creates
         # collect* tasks, so the profile is collected by running the generator instrumentation
@@ -114,6 +120,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: false
+          emulator-boot-timeout: 900
           script: |
             adb shell cmd package set-home-activity app.lawnchair/.Launcher || true
             ./gradlew :baseline-profile:connectedLawnWithQuickstepGithubNonMinifiedReleaseAndroidTest \
