@@ -59,38 +59,44 @@ data class OmniDirection(
     /** Scrim over the leaving layer. */
     val dim: Float,
 ) {
-    fun spatialMs(surface: OmniSurface): Int = when (surface) {
-        OmniSurface.APP_CLOSE, OmniSurface.DRAWER_CLOSE, OmniSurface.FOLDER_CLOSE -> closeMs
-        else -> screen.settleMs()
+    fun spatialMs(surface: OmniSurface): Int {
+        return when (surface) {
+            OmniSurface.APP_CLOSE -> closeMs
+            OmniSurface.DRAWER_CLOSE -> closeMs
+            OmniSurface.FOLDER_CLOSE -> closeMs
+            else -> screen.settleMs()
+        }
     }
 
     /** The interpolator a call site asks for. Geometry only; colour uses [effectsInterpolator]. */
     fun spatialInterpolator(surface: OmniSurface): Interpolator {
         val ms = spatialMs(surface)
-        val spring = when (surface) {
-            OmniSurface.DRAWER_OPEN, OmniSurface.DRAWER_CLOSE,
-            OmniSurface.FOLDER_OPEN, OmniSurface.FOLDER_CLOSE,
-            -> element
-            else -> screen
-        }
-        return SpringInterpolator(ms, spring)
+        val usesElement = surface == OmniSurface.DRAWER_OPEN ||
+            surface == OmniSurface.DRAWER_CLOSE ||
+            surface == OmniSurface.FOLDER_OPEN ||
+            surface == OmniSurface.FOLDER_CLOSE
+        return SpringInterpolator(ms, if (usesElement) element else screen)
     }
 
-    fun effectsInterpolator(): Interpolator = SpringInterpolator(effectsMs, element)
+    fun effectsInterpolator(): Interpolator {
+        return SpringInterpolator(effectsMs, element)
+    }
 
     /**
      * The checks from the motion principles, as code. A direction that fails these is not shipped;
      * the failure names the number so the fix is obvious.
      */
-    fun violations(): List<String> = buildList {
-        val overshoot = screen.peak() - 1f
-        if (overshoot > 0.06f) add("screen overshoot ${(overshoot * 100).toInt()}% > 6%")
-        if (effectsMs > 300) add("effects clock ${effectsMs}ms > 300ms")
-        val spatial = screen.settleMs()
-        if (spatial < 300) add("spatial settle ${spatial}ms < 300ms")
-        if (spatial > 550) add("spatial settle ${spatial}ms > 550ms")
-        if (closeMs >= spatial) add("closing ${closeMs}ms is not shorter than opening ${spatial}ms")
-        if (staggerMs > 20) add("stagger ${staggerMs}ms > 20ms")
+    fun violations(): List<String> {
+        return buildList {
+            val overshoot = screen.peak() - 1f
+            if (overshoot > 0.06f) add("screen overshoot ${(overshoot * 100).toInt()}% > 6%")
+            if (effectsMs > 300) add("effects clock ${effectsMs}ms > 300ms")
+            val spatial = screen.settleMs()
+            if (spatial < 300) add("spatial settle ${spatial}ms < 300ms")
+            if (spatial > 550) add("spatial settle ${spatial}ms > 550ms")
+            if (closeMs >= spatial) add("closing ${closeMs}ms is not shorter than opening ${spatial}ms")
+            if (staggerMs > 20) add("stagger ${staggerMs}ms > 20ms")
+        }
     }
 }
 
@@ -139,5 +145,7 @@ object OmniDirections {
 
     val all = listOf(QUIET, LIQUID, KINETIC)
 
-    fun byId(id: String?): OmniDirection = all.firstOrNull { it.id == id } ?: LIQUID
+    fun byId(id: String?): OmniDirection {
+        return all.firstOrNull { it.id == id } ?: LIQUID
+    }
 }
