@@ -393,8 +393,14 @@ public abstract class AbstractStateChangeTouchController
             if (Math.abs(travel) > 0.01f) {
                 final float progressVelocity = velocity * mProgressMultiplier;
                 final float towardTarget = progressVelocity * Math.signum(travel);
-                final OmniGestureSpring spring = OmniGestureSpring.forDrawer(
-                        towardTarget / Math.abs(travel));
+                // A release whose velocity points at the state the launcher is NOT going to: the
+                // fling was suppressed (a second fling in quick succession) and the target was
+                // chosen from position instead, or the finger let go while drifting back. Handing
+                // that velocity to the spring would move the drawer the wrong way before it turned
+                // around, which reads as a glitch rather than as physics. It settles from rest.
+                final float releaseVelocity = towardTarget > 0f
+                        ? towardTarget / Math.abs(travel) : 0f;
+                final OmniGestureSpring spring = OmniGestureSpring.forDrawer(releaseVelocity);
                 animator.setDuration(spring.getDurationMs()).setInterpolator(spring);
                 return;
             }
