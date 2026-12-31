@@ -23,7 +23,18 @@ import android.view.animation.PathInterpolator
  * Runtime animation profiles for Omni Launcher-owned transitions.
  *
  * The profile is cached in memory so animation frames never read preferences or allocate
- * interpolators. These presets are inspired by familiar motion languages, not OEM code.
+ * interpolators.
+ *
+ * Motion is a spring, not an easing curve. Material replaced easing plus duration with a spring
+ * physics system in the M3 Expressive update, and a spring is the only way to get the settle that
+ * makes a transition read as current: a monotonic ease-out can slow down, but it cannot arrive.
+ * Each direction in [OmniDirections] therefore carries a spring per surface and the profile
+ * exposes it through the same [Interpolator] the call sites already use, so no call site had to
+ * change shape.
+ *
+ * Durations stay where AOSP puts them for now (the call sites still set their own), and the spring
+ * is evaluated on that clock: [SpringInterpolator] maps the animator's 0..1 progress onto the
+ * spring, so a 500 ms app launch and a 250 ms close both read correctly with the same spring.
  */
 object OmniMotionProfile {
     const val STYLE_FUSION = "fusion"
@@ -31,39 +42,28 @@ object OmniMotionProfile {
     const val STYLE_IOS = "ios"
     const val STYLE_SAMSUNG = "samsung"
 
+    /** Direction ids double as style names, so a stored style keeps working across the change. */
+    private val STYLE_TO_DIRECTION = mapOf(
+        STYLE_FUSION to OmniDirections.LIQUID.id,
+        STYLE_PIXEL to OmniDirections.QUIET.id,
+        STYLE_IOS to OmniDirections.LIQUID.id,
+        STYLE_SAMSUNG to OmniDirections.KINETIC.id,
+    )
+
     @Volatile
     private var activeStyle = STYLE_FUSION
 
-    private val fusionHome = PathInterpolator(0.32f, 0.72f, 0.0f, 1.0f)
-    private val pixelHome = PathInterpolator(0.18f, 0.0f, 0.0f, 1.0f)
-    private val iosHome = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
-    private val samsungHome = PathInterpolator(0.34f, 0.0f, 0.20f, 1.0f)
+    @Volatile
+    private var activeDirection = OmniDirections.LIQUID
 
-    private val fusionAppLaunch = PathInterpolator(0.24f, 0.12f, 0.18f, 1.0f)
-    private val pixelAppLaunch = PathInterpolator(0.16f, 0.0f, 0.20f, 1.0f)
-    private val iosAppLaunch = PathInterpolator(0.24f, 0.9f, 0.35f, 1.0f)
-    private val samsungAppLaunch = PathInterpolator(0.30f, 0.0f, 0.15f, 1.0f)
-
-    private val fusionDrawerSettle = PathInterpolator(0.20f, 0.0f, 0.0f, 1.0f)
-    private val pixelDrawerSettle = PathInterpolator(0.22f, 0.0f, 0.0f, 1.0f)
-    private val iosDrawerSettle = PathInterpolator(0.25f, 0.55f, 0.1f, 1.0f)
-    private val samsungDrawerSettle = PathInterpolator(0.34f, 0.0f, 0.20f, 1.0f)
-
-    private val fusionFolderClose = PathInterpolator(0.40f, 0.0f, 1.0f, 1.0f)
-    private val pixelFolderClose = PathInterpolator(0.40f, 0.0f, 0.60f, 1.0f)
-    private val iosFolderClose = PathInterpolator(0.40f, 0.0f, 0.20f, 1.0f)
-    private val samsungFolderClose = PathInterpolator(0.50f, 0.0f, 0.10f, 1.0f)
-
-    private val fusionRadial = PathInterpolator(
+    // Curve retained for the surface the direction does not own yet, so nothing regresses there.
+    private val legacyRadial = PathInterpolator(
         Path().apply {
             moveTo(0f, 0f)
             cubicTo(0.045f, 0.0356f, 0.0975f, 0.2055f, 0.15f, 0.3952f)
             cubicTo(0.235f, 0.6855f, 0.235f, 1f, 1f, 1f)
         },
     )
-    private val pixelRadial = PathInterpolator(0.20f, 0.0f, 0.10f, 1.0f)
-    private val iosRadial = PathInterpolator(0.16f, 1.0f, 0.30f, 1.0f)
-    private val samsungRadial = PathInterpolator(0.34f, 0.0f, 0.20f, 1.0f)
 
     @JvmStatic
     fun setStyle(style: String?) {
@@ -73,48 +73,65 @@ object OmniMotionProfile {
             STYLE_SAMSUNG -> STYLE_SAMSUNG
             else -> STYLE_FUSION
         }
+        activeDirection = OmniDirections.byId(STYLE_TO_DIRECTION[activeStyle])
     }
 
     @JvmStatic
     fun getStyle(): String = activeStyle
 
     @JvmStatic
-    fun getHomeRevealInterpolator(): Interpolator = when (activeStyle) {
-        STYLE_PIXEL -> pixelHome
-        STYLE_IOS -> iosHome
-        STYLE_SAMSUNG -> samsungHome
-        else -> fusionHome
-    }
+    fun getDirection(): OmniDirection = activeDirection
 
     /**
-     * Curve for app-window launches. Kept separate from workspace reveals so each surface
-     * can have its own motion character without adding work to the frame loop.
+     * Home reveal geometry. AOSP runs this at CONTENT_SCALE_DURATION (350 ms); the spring is
+     * evaluated on that clock so the settle lands where the constant says it should.
      */
     @JvmStatic
-    fun getAppLaunchInterpolator(): Interpolator = when (activeStyle) {
-        STYLE_PIXEL -> pixelAppLaunch
-        STYLE_IOS -> iosAppLaunch
-        STYLE_SAMSUNG -> samsungAppLaunch
-        else -> fusionAppLaunch
-    }
+    fun getHomeRevealInterpolator(): Interpolator =
+        activeDirection.spatialInterpolator(OmniSurface.HOME_REVEAL)
 
-    /** Curve used only when the app drawer settles after a user releases their gesture. */
+    /**
+     * App-window launches, run at APP_LAUNCH_DURATION (500 ms) on the way in and
+     * CLOSING_TRANSITION_DURATION_MS (250 ms) on the way out. Kept separate from the workspace
+     * reveal so each surface can settle differently without adding work to the frame loop.
+     */
     @JvmStatic
-    fun getAppDrawerSettleInterpolator(): Interpolator = when (activeStyle) {
-        STYLE_PIXEL -> pixelDrawerSettle
-        STYLE_IOS -> iosDrawerSettle
-        STYLE_SAMSUNG -> samsungDrawerSettle
-        else -> fusionDrawerSettle
-    }
+    fun getAppLaunchInterpolator(): Interpolator =
+        activeDirection.spatialInterpolator(OmniSurface.APP_OPEN)
 
-    /** Closing motion is tuned independently from opening motion. */
     @JvmStatic
-    fun getFolderCloseInterpolator(): Interpolator = when (activeStyle) {
-        STYLE_PIXEL -> pixelFolderClose
-        STYLE_IOS -> iosFolderClose
-        STYLE_SAMSUNG -> samsungFolderClose
-        else -> fusionFolderClose
-    }
+    fun getAppCloseInterpolator(): Interpolator =
+        activeDirection.spatialInterpolator(OmniSurface.APP_CLOSE)
+
+    /** The app drawer settling after a gesture, not while the finger is down (that stays linear). */
+    @JvmStatic
+    fun getAppDrawerSettleInterpolator(): Interpolator =
+        activeDirection.spatialInterpolator(OmniSurface.DRAWER_OPEN)
+
+    @JvmStatic
+    fun getDrawerCloseInterpolator(): Interpolator =
+        activeDirection.spatialInterpolator(OmniSurface.DRAWER_CLOSE)
+
+    /** Closing motion is tuned independently from opening motion, and is always shorter. */
+    @JvmStatic
+    fun getFolderCloseInterpolator(): Interpolator =
+        activeDirection.spatialInterpolator(OmniSurface.FOLDER_CLOSE)
+
+    @JvmStatic
+    fun getFolderOpenInterpolator(): Interpolator =
+        activeDirection.spatialInterpolator(OmniSurface.FOLDER_OPEN)
+
+    /** Colour and opacity ride the effects clock, which always finishes before geometry. */
+    @JvmStatic
+    fun getEffectsInterpolator(): Interpolator = activeDirection.effectsInterpolator()
+
+    /** The duration this direction wants for a surface, so a call site can stop guessing. */
+    @JvmStatic
+    fun durationFor(surface: OmniSurface): Int = activeDirection.spatialMs(surface)
+
+    /** Milliseconds the effects clock should take: 150-300 ms, never longer than geometry. */
+    @JvmStatic
+    fun effectsDurationMs(): Int = activeDirection.effectsMs
 
     /**
      * Give each profile a subtle duration character while keeping Fusion's existing timing.
@@ -131,11 +148,7 @@ object OmniMotionProfile {
         return (baseDurationMs * factor).toInt().coerceAtLeast(120)
     }
 
+    /** Radial reveal is not spring-owned yet; keep the legacy curve so nothing regresses here. */
     @JvmStatic
-    fun getRadialScaleInterpolator(): Interpolator = when (activeStyle) {
-        STYLE_PIXEL -> pixelRadial
-        STYLE_IOS -> iosRadial
-        STYLE_SAMSUNG -> samsungRadial
-        else -> fusionRadial
-    }
+    fun getRadialScaleInterpolator(): Interpolator = legacyRadial
 }
