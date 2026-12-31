@@ -113,7 +113,7 @@ object OmniDirections {
     val LIQUID = OmniDirection(
         id = "liquid",
         screen = OmniSpring(200f, 20f),
-        element = OmniSpring(190f, 12f),
+        element = OmniSpring(240f, 17f),
         effectsMs = 150,
         closeMs = 300,
         blurPx = 22f,
@@ -127,7 +127,7 @@ object OmniDirections {
     val KINETIC = OmniDirection(
         id = "kinetic",
         screen = OmniSpring(300f, 24f),
-        element = OmniSpring(260f, 11f),
+        element = OmniSpring(280f, 17f),
         effectsMs = 160,
         closeMs = 240,
         blurPx = 30f,
