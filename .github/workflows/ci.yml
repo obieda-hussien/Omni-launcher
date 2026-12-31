@@ -29,6 +29,10 @@ on:
         description: 'Enable the frame-stats overlay (measurement builds for a device only)'
         type: boolean
         default: false
+      baseline_profile:
+        description: 'Train the baseline profile on a managed device (slow; artifact only)'
+        type: boolean
+        default: false
   workflow_call:
 
 jobs:
@@ -77,6 +81,47 @@ jobs:
         with:
           name: ${{ matrix.build-variant }}
           path: build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+  baseline-profile:
+    # Trains the baseline profile on a Gradle Managed Device. Manual only: it takes tens of minutes
+    # and produces an artifact to be reviewed, not a build to be shipped.
+    if: inputs.baseline_profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: 21
+      - name: Enable KVM for the managed device
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Find the generation task
+        id: find
+        run: |
+          TASK=$(./gradlew :baseline-profile:tasks --all -q \
+            | grep -oE "generate[A-Za-z]*BaselineProfile" | head -1)
+          echo "task=$TASK" >> "$GITHUB_OUTPUT"
+          echo "generation task: ${TASK:-none found}"
+      - name: Generate the baseline profile
+        if: steps.find.outputs.task != ''
+        run: ./gradlew :baseline-profile:${{ steps.find.outputs.task }}
+      - name: Upload the profile
+        uses: actions/upload-artifact@v6
+        with:
+          name: baseline-profile
+          path: |
+            baseline-profile/src/**/generated/baselineProfiles/**
+            src/**/generated/baselineProfiles/**
+            baseline-profile/build/outputs/**
           if-no-files-found: error
 
   check-style:
