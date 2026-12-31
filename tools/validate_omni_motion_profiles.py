@@ -162,6 +162,112 @@ def check_wiring(profile_source: str) -> List[str]:
     return failures
 
 
+
+GESTURE_CONST_RE = r"private const val {}\s*=\s*(-?[0-9.]+)f?"
+
+
+def _gesture_value_at(t_ms, stiffness, damping, mass, v0):
+    """The Kotlin OmniGestureSpring.valueAt, term for term, for the underdamped case."""
+    if t_ms <= 0:
+        return 0.0
+    t = t_ms / 1000.0
+    w0 = math.sqrt(stiffness / mass)
+    zeta = damping / (2.0 * math.sqrt(stiffness * mass))
+    if zeta < 1.0:
+        wd = w0 * math.sqrt(1.0 - zeta * zeta)
+        decay = math.exp(-zeta * w0 * t)
+        return 1.0 - decay * (
+            math.cos(wd * t) - ((v0 - zeta * w0) / wd) * math.sin(wd * t)
+        )
+    if abs(zeta - 1.0) < 1e-4:
+        return 1.0 + (-1.0 + (v0 - w0) * t) * math.exp(-w0 * t)
+    s = w0 * math.sqrt(zeta * zeta - 1.0)
+    r1 = -zeta * w0 + s
+    r2 = -zeta * w0 - s
+    c1 = (v0 + r2) / (r1 - r2)
+    c2 = -1.0 - c1
+    return 1.0 + c1 * math.exp(r1 * t) + c2 * math.exp(r2 * t)
+
+
+def check_gesture_spring(spring_file: Path) -> List[str]:
+    """Re-solve OmniGestureSpring's constants and fail if the motion it produces is wrong.
+
+    This exists because the first version of that file had a sign error in the underdamped term:
+    a drawer released at rest overshot 17.8% instead of 1.4%, and the overshoot cap then damped
+    every release to almost no velocity, which silently removed the feature. Reading the code did
+    not catch it; solving the equations did.
+    """
+    if not spring_file.is_file():
+        return ["gesture spring file not found: {}".format(spring_file)]
+    source = spring_file.read_text(encoding="utf-8")
+
+    def const(name: str) -> float:
+        match = re.search(GESTURE_CONST_RE.format(name), source)
+        if not match:
+            raise ValueError("OmniGestureSpring is missing {}".format(name))
+        return float(match.group(1))
+
+    failures: List[str] = []
+    tolerance = const("TOLERANCE")
+    frame_pad = const("FRAME_PAD_MS")
+    max_scan = const("MAX_SCAN_MS")
+    max_settle = const("MAX_SETTLE_MS")
+    max_velocity = const("MAX_START_VELOCITY")
+
+    def settle(stiffness, damping, mass, v0) -> int:
+        last = 0
+        t = 0
+        while t <= max_scan:
+            if abs(1.0 - _gesture_value_at(t, stiffness, damping, mass, v0)) > tolerance:
+                last = t
+            t += 1
+        return last + int(frame_pad)
+
+    def peak(stiffness, damping, mass, v0) -> float:
+        highest = 1.0
+        t = 0.0
+        while t <= max_scan:
+            highest = max(highest, _gesture_value_at(t, stiffness, damping, mass, v0))
+            t += 1
+        return highest
+
+    for surface in ("DRAWER", "FOLDER"):
+        stiffness = const(surface + "_STIFFNESS")
+        damping = const(surface + "_DAMPING")
+        overshoot_cap = const(surface + "_OVERSHOOT")
+        mass_match = re.search(
+            r"for{}\b.*?build\(.*?,\s*([0-9.]+)f,\s*\n?\s*[A-Z_]+OVERSHOOT".format(
+                surface.capitalize()), source, re.S)
+        mass = float(mass_match.group(1)) if mass_match else 1.0
+        previous = None
+        for v0 in (0.0, 0.5, 1.0, 2.0, 3.0, max_velocity):
+            measured = peak(stiffness, damping, mass, v0) - 1.0
+            if measured > overshoot_cap + 1e-6:
+                failures.append(
+                    "{} spring overshoots {:.2f}% at v0={:.2f}, cap is {:.2f}%".format(
+                        surface, measured * 100, v0, overshoot_cap * 100))
+            settled = settle(stiffness, damping, mass, v0)
+            if settled > max_settle:
+                failures.append(
+                    "{} spring settles in {}ms at v0={:.2f}, ceiling is {}ms".format(
+                        surface, settled, v0, int(max_settle)))
+            if previous is not None and settled > previous + 2:
+                failures.append(
+                    "{} spring settles slower ({}ms) when released faster (v0={:.2f}); "
+                    "velocity is not reaching the motion".format(surface, settled, v0))
+            previous = settled
+        print("  {} spring: settle {:.0f}..{:.0f}ms, overshoot {:.2f}% (cap {:.2f}%)".format(
+            surface.lower(), settle(stiffness, damping, mass, max_velocity),
+            settle(stiffness, damping, mass, 0.0),
+            (peak(stiffness, damping, mass, max_velocity) - 1.0) * 100, overshoot_cap * 100))
+
+    if "startVelocity - zeta * w0" not in source:
+        failures.append(
+            "OmniGestureSpring's underdamped term must be (v0 - zeta*w0)/wd; "
+            "the opposite sign overshoots by 17.8% from rest and kills the velocity handoff")
+    return failures
+
+
 def main() -> int:
     repo_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
@@ -171,6 +277,12 @@ def main() -> int:
         type=Path,
         default=repo_root / "lawnchair/src/app/lawnchair/animation/OmniDirection.kt",
         help="path to OmniDirection.kt (default: repository source path)",
+    )
+    parser.add_argument(
+        "--spring-file",
+        type=Path,
+        default=repo_root / "lawnchair/src/app/lawnchair/animation/OmniGestureSpring.kt",
+        help="path to OmniGestureSpring.kt for the velocity spring check",
     )
     parser.add_argument(
         "--profile-file",
@@ -212,6 +324,11 @@ def main() -> int:
         failures.extend(check_wiring(args.profile_file.read_text(encoding="utf-8")))
     else:
         print("WARNING: profile file not found, skipping the wiring check", file=sys.stderr)
+
+    try:
+        failures.extend(check_gesture_spring(args.spring_file))
+    except ValueError as error:
+        failures.append(str(error))
 
     if failures:
         print("\nFAIL: {} issue(s)".format(len(failures)), file=sys.stderr)

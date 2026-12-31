@@ -1,0 +1,55 @@
+name: Baseline profile
+
+# Trains the baseline profile on a Gradle Managed Device, so the launcher's cold start is optimised
+# by a profile collected from a real run instead of the starter profile that ships by default.
+#
+# Nothing here runs on a person's phone: the :baseline-profile module is already configured for
+# managed devices (managedDevices += "pixel6Api33", useConnectedDevices = false), and
+# BaselineProfileGenerator.kt walks the journey worth optimising (workspace -> drawer -> search).
+#
+# The generated baseline-prof.txt is uploaded as an artifact rather than committed, because it has
+# to be reviewed and then measured in a build before anyone claims a number for it.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: 21
+      - name: Enable KVM for the managed device
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Find the generation task
+        id: find
+        run: |
+          ./gradlew :baseline-profile:tasks --all -q \
+            | grep -iE "generate[A-Za-z]*BaselineProfile" | head -20 || true
+          TASK=$(./gradlew :baseline-profile:tasks --all -q \
+            | grep -oE "generate[A-Za-z]*BaselineProfile" | head -1)
+          echo "task=$TASK" >> "$GITHUB_OUTPUT"
+          echo "generation task: ${TASK:-none found}"
+      - name: Generate the baseline profile
+        if: steps.find.outputs.task != ''
+        run: ./gradlew :baseline-profile:${{ steps.find.outputs.task }}
+      - name: Upload the profile
+        uses: actions/upload-artifact@v6
+        with:
+          name: baseline-profile
+          path: |
+            baseline-profile/src/**/generated/baselineProfiles/**
+            src/**/generated/baselineProfiles/**
+            baseline-profile/build/outputs/**
+          if-no-files-found: error
