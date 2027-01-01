@@ -62,3 +62,30 @@ overshoot, and the spec that shipped in the last strip ran everything at 520 ms.
 
 All three keep the frame-budget rule: one animator per transition, no allocation per frame, blur
 done as a cached backdrop layer, not per-frame.
+
+## Velocity handoff (what the shipped code does now)
+
+A spring that starts from rest is right for a surface that appears on its own and wrong for one the
+user has just thrown. `OmniGestureSpring` solves the same damped oscillator with a non-zero initial
+velocity, in closed form, so the drawer keeps the speed the finger gave it.
+
+- **Source of the velocity.** `AbstractStateChangeTouchController.onDragEnd` already computes
+  `progressVelocity = velocity * mProgressMultiplier` from the touch velocity. That number, divided by
+  the distance still to travel, is the spring's starting velocity in *travels per second*, so the same
+  spring reads correctly whether 20% or 60% of the drawer is left.
+- **Closed form, not integration.** `x(t) = 1 - e^(-zeta*w0*t) * (cos(wd*t) - ((v0 - zeta*w0)/wd) * sin(wd*t))`
+  for the underdamped case, with the critically damped and overdamped solutions alongside. A few
+  floating-point operations per frame, and frame timing can never change the motion.
+- **Overshoot is capped by damping the velocity, not by clamping the value**, so the surface stays on
+  a spring all the way through instead of stopping dead at a wall. Drawer cap 3.5%, folder 0.5%.
+- **A release whose velocity points away from the target settles from rest.** That happens when the
+  fling was suppressed and the state came from position instead of from the throw; honouring the
+  velocity there would move the surface the wrong way before it turned around.
+- **Interruption re-targets the same animator.** The animation the drag was driving is the one the
+  release drives, so a second touch cancels it and the next release starts from the progress the
+  finger left, not from a second animation beside it.
+
+Measured with the closed form (travels/s -> settle, peak overshoot): rest 469 ms / 1.38%,
+1.0 -> 465 ms / 1.39%, 3.0 -> 456 ms / 1.41%, 6.0 -> 443 ms / 1.54%. `tools/validate_omni_motion_profiles.py`
+re-solves these constants in CI and fails if an overshoot exceeds its cap, if a settle exceeds its
+ceiling, or if a faster release ever settles slower than a slow one.
