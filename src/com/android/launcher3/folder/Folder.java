@@ -252,6 +252,13 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     @ViewDebug.ExportedProperty(category = "launcher")
     private boolean mRearrangeOnClose = false;
     private boolean mItemsInvalidated = false;
+
+    /**
+     * How many times {@link #centerAboutIcon()} has retried because the folder icon had no bounds.
+     * At most one retry per open: if the second measurement is still empty the folder is centred in
+     * the drag layer rather than at the origin, and the log says so.
+     */
+    private int mCenteringRetries = 0;
     private View mCurrentDragView;
     private boolean mIsExternalDrag;
     private boolean mIsDragInProgress = false;
@@ -1242,6 +1249,25 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         int height = getFolderHeight();
 
         parent.getDescendantRectRelativeToSelf(mFolderIcon, sTempRect);
+        if (sTempRect.width() <= 0 || sTempRect.height() <= 0) {
+            // The icon has no bounds yet: it is unmeasured, or the workspace was just rebound.
+            // Positioning the folder from an empty rect pins it to the top-left of the folder
+            // bounding box, which draws as a small card floating over the grid. Use the centre of
+            // the drag layer for this frame instead, and try once more after the next layout pass.
+            DeviceProfile dp = mActivityContext.getDeviceProfile();
+            int parentWidth = parent.getWidth() > 0 ? parent.getWidth() : dp.widthPx;
+            int parentHeight = parent.getHeight() > 0 ? parent.getHeight() : dp.heightPx;
+            sTempRect.set(0, 0, parentWidth, parentHeight);
+            if (mCenteringRetries == 0) {
+                mCenteringRetries++;
+                post(() -> centerAboutIcon());
+            } else {
+                Log.w(TAG, "Folder icon still unmeasured; centring the folder in the drag layer"
+                        + " instead of at the origin.");
+            }
+        } else {
+            mCenteringRetries = 0;
+        }
         int centerX = sTempRect.centerX();
         int centerY = sTempRect.centerY();
         int centeredLeft = centerX - width / 2;
