@@ -115,11 +115,17 @@ public class FolderAnimationManager {
                 res.getInteger(R.integer.config_materialFolderExpandDuration));
         mDelay = res.getInteger(R.integer.config_folderDelay);
 
+        // The folder keeps the curves 15-dev gave it. The spring profile changed the meaning of the
+        // shared accessors underneath this file without changing a line of it, which is how a
+        // surface nobody edited started behaving differently; until the folder's transition has
+        // been checked on a device it runs the old curve.
         mFolderInterpolator = mIsOpening
-                ? OmniMotionProfile.getHomeRevealInterpolator()
-                : OmniMotionProfile.getFolderCloseInterpolator();
-        mLargeFolderPreviewItemOpenInterpolator = OmniMotionProfile.getHomeRevealInterpolator();
-        mLargeFolderPreviewItemCloseInterpolator = OmniMotionProfile.getFolderCloseInterpolator();
+                ? OmniMotionProfile.getLegacyHomeRevealInterpolator()
+                : OmniMotionProfile.getLegacyFolderCloseInterpolator();
+        mLargeFolderPreviewItemOpenInterpolator =
+                OmniMotionProfile.getLegacyHomeRevealInterpolator();
+        mLargeFolderPreviewItemCloseInterpolator =
+                OmniMotionProfile.getLegacyFolderCloseInterpolator();
     }
 
     /**

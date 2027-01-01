@@ -68,14 +68,27 @@ data class OmniDirection(
         }
     }
 
-    /** The interpolator a call site asks for. Geometry only; colour uses [effectsInterpolator]. */
+    /**
+     * The interpolator a call site asks for. Geometry only; colour uses [effectsInterpolator].
+     *
+     * Two rules, and getting either wrong is visible on a device:
+     *
+     * 1. The spring is always sampled over **its own settle time**, never over a hand-picked
+     *    duration. A spring sampled over a shorter window than it needs has not converged: the
+     *    animation ends at whatever the spring had reached, which for the closing springs was 9%
+     *    past the target, and the end-of-animation reset then snapped the surface back.
+     * 2. Closing geometry is full-screen geometry, so it uses [screen], not the bouncier [element]
+     *    spring. A surface that leaves the screen has no business overshooting by 12-15%.
+     *
+     * The animator's own duration decides how fast the spring is played; that is the call site's
+     * business, not the curve's.
+     */
     fun spatialInterpolator(surface: OmniSurface): Interpolator {
-        val ms = spatialMs(surface)
-        val usesElement = surface == OmniSurface.DRAWER_OPEN ||
-            surface == OmniSurface.DRAWER_CLOSE ||
-            surface == OmniSurface.FOLDER_OPEN ||
-            surface == OmniSurface.FOLDER_CLOSE
-        return SpringInterpolator(ms, if (usesElement) element else screen)
+        val spring = when (surface) {
+            OmniSurface.DRAWER_OPEN, OmniSurface.FOLDER_OPEN -> element
+            else -> screen
+        }
+        return SpringInterpolator(spring.settleMs(), spring)
     }
 
     fun effectsInterpolator(): Interpolator {

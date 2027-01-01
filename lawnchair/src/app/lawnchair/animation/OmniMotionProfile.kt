@@ -56,6 +56,11 @@ object OmniMotionProfile {
     @Volatile
     private var activeDirection = OmniDirections.LIQUID
 
+    // The exact curves 15-dev's folder ran: cubic 0.32, 0.72, 0, 1 for the reveal and
+    // 0.40, 0, 1, 1 for the close.
+    private val legacyHomeReveal = PathInterpolator(0.32f, 0.72f, 0.0f, 1.0f)
+    private val legacyFolderClose = PathInterpolator(0.40f, 0.0f, 1.0f, 1.0f)
+
     // Curve retained for the surface the direction does not own yet, so nothing regresses there.
     private val legacyRadial = PathInterpolator(
         Path().apply {
@@ -163,6 +168,21 @@ object OmniMotionProfile {
             else -> 1.0f
         }
         return (baseDurationMs * factor).toInt().coerceAtLeast(120)
+    }
+
+    /**
+     * The curves the folder ran before the spring profile, kept for one reason: the folder is the
+     * one surface whose transition is being bisected against the base fork, and it must be able to
+     * run the old curve while the rest of the launcher runs the new one. Nothing else calls these.
+     */
+    @JvmStatic
+    fun getLegacyHomeRevealInterpolator(): Interpolator {
+        return legacyHomeReveal
+    }
+
+    @JvmStatic
+    fun getLegacyFolderCloseInterpolator(): Interpolator {
+        return legacyFolderClose
     }
 
     /** Radial reveal is not spring-owned yet; keep the legacy curve so nothing regresses here. */
