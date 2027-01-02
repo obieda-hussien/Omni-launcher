@@ -84,11 +84,30 @@ data class OmniDirection(
      * business, not the curve's.
      */
     fun spatialInterpolator(surface: OmniSurface): Interpolator {
-        val spring = when (surface) {
-            OmniSurface.DRAWER_OPEN, OmniSurface.FOLDER_OPEN -> element
-            else -> screen
-        }
+        val spring = springFor(surface)
         return SpringInterpolator(spring.settleMs(), spring)
+    }
+
+    /**
+     * The drawer's own spring. It is deliberately not [element]: the drawer is a full-screen
+     * surface, so it lands rather than bounces, and it must be the same spring the finger-driven
+     * release uses (`OmniGestureSpring.forDrawer`, stiffness 260 / damping 26), or a tap and a
+     * flick would settle differently on the same surface. Settles 469 ms at 1.4% overshoot.
+     */
+    private val drawerSpring: OmniSpring = OmniSpring(260f, 26f)
+
+    /**
+     * Per-surface mass, as an explicit spring per surface rather than one curve for everything.
+     * The drawer is heavy and lands; a folder is lighter and may settle visibly; a window is the
+     * lightest thing that moves and answers fastest.
+     */
+    fun springFor(surface: OmniSurface): OmniSpring {
+        return when (surface) {
+            OmniSurface.DRAWER_OPEN, OmniSurface.DRAWER_CLOSE -> drawerSpring
+            OmniSurface.FOLDER_OPEN, OmniSurface.FOLDER_CLOSE -> element
+            OmniSurface.APP_CLOSE -> closeSpring
+            OmniSurface.APP_OPEN, OmniSurface.HOME_REVEAL -> screen
+        }
     }
 
     fun effectsInterpolator(): Interpolator {

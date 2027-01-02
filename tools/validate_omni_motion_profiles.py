@@ -268,6 +268,29 @@ def check_gesture_spring(spring_file: Path) -> List[str]:
     return failures
 
 
+def check_drawer_spring_matches_gesture(direction_file: Path, spring_file: Path) -> List[str]:
+    """A tap and a flick must settle on the same spring, or the drawer behaves two ways."""
+    if not direction_file.is_file() or not spring_file.is_file():
+        return []
+    direction_source = direction_file.read_text(encoding="utf-8")
+    gesture_source = spring_file.read_text(encoding="utf-8")
+    tap = re.search(r"drawerSpring:\s*OmniSpring\s*=\s*OmniSpring\(\s*([0-9.]+)f?\s*,\s*([0-9.]+)f?\s*\)",
+                    direction_source)
+    gesture_k = re.search(r"DRAWER_STIFFNESS\s*=\s*([0-9.]+)f?", gesture_source)
+    gesture_c = re.search(r"DRAWER_DAMPING\s*=\s*([0-9.]+)f?", gesture_source)
+    if not (tap and gesture_k and gesture_c):
+        return ["could not read both drawer springs (tap: {}, gesture: {}/{})".format(
+            bool(tap), bool(gesture_k), bool(gesture_c))]
+    failures = []
+    if float(tap.group(1)) != float(gesture_k.group(1)):
+        failures.append("drawer tap stiffness {} does not match the gesture spring {}".format(
+            tap.group(1), gesture_k.group(1)))
+    if float(tap.group(2)) != float(gesture_c.group(1)):
+        failures.append("drawer tap damping {} does not match the gesture spring {}".format(
+            tap.group(2), gesture_c.group(1)))
+    return failures
+
+
 def main() -> int:
     repo_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
@@ -324,6 +347,8 @@ def main() -> int:
         failures.extend(check_wiring(args.profile_file.read_text(encoding="utf-8")))
     else:
         print("WARNING: profile file not found, skipping the wiring check", file=sys.stderr)
+
+    failures.extend(check_drawer_spring_matches_gesture(args.direction_file, args.spring_file))
 
     try:
         failures.extend(check_gesture_spring(args.spring_file))
