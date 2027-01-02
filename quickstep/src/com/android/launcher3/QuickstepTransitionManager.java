@@ -549,7 +549,9 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
             if (!skipAllAppsScale) {
                 SCALE_PROPERTY.set(appsView, scales[0]);
                 ObjectAnimator scale = ObjectAnimator.ofFloat(appsView, SCALE_PROPERTY, scales);
-                scale.setInterpolator(OmniMotionProfile.getHomeRevealInterpolator());
+                scale.setInterpolator(isAppOpening
+                        ? OmniMotionProfile.getHomeRevealInterpolator()
+                        : OmniMotionProfile.getAppCloseInterpolator());
                 scale.setDuration(CONTENT_SCALE_DURATION);
                 launcherAnimator.play(scale);
             }
@@ -585,7 +587,11 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
 
                 ObjectAnimator scaleAnim = ObjectAnimator.ofFloat(view, SCALE_PROPERTY, scales)
                         .setDuration(CONTENT_SCALE_DURATION);
-                scaleAnim.setInterpolator(DECELERATE_1_5);
+                // The content recedes under an opening app and comes back under a closing one, so
+                // each direction gets the spring that matches it instead of one shared curve.
+                scaleAnim.setInterpolator(isAppOpening
+                        ? OmniMotionProfile.getHomeRevealInterpolator()
+                        : OmniMotionProfile.getAppCloseInterpolator());
                 launcherAnimator.play(scaleAnim);
             });
 

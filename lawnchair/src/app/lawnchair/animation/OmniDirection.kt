@@ -96,6 +96,19 @@ data class OmniDirection(
     }
 
     /**
+     * Closing geometry: stiffer and better damped than [screen], so it settles in roughly 270-300 ms
+     * and lands without a visible bounce. Closing is the fastest thing the launcher does and the
+     * one where a stray overshoot is most obvious, because the surface is leaving the screen.
+     */
+    private val closeSpring: OmniSpring
+        get() = OmniSpring(screen.stiffness * 1.9f, screen.damping * 1.7f)
+
+    fun closeInterpolator(): Interpolator {
+        val spring = closeSpring
+        return SpringInterpolator(spring.settleMs(), spring)
+    }
+
+    /**
      * The checks from the motion principles, as code. A direction that fails these is not shipped;
      * the failure names the number so the fix is obvious.
      */

@@ -112,7 +112,7 @@ object OmniMotionProfile {
 
     @JvmStatic
     fun getAppCloseInterpolator(): Interpolator {
-        return activeDirection.spatialInterpolator(OmniSurface.APP_CLOSE)
+        return activeDirection.closeInterpolator()
     }
 
     /** The app drawer settling after a gesture, not while the finger is down (that stays linear). */
