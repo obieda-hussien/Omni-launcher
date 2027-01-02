@@ -89,3 +89,19 @@ Measured with the closed form (travels/s -> settle, peak overshoot): rest 469 ms
 1.0 -> 465 ms / 1.39%, 3.0 -> 456 ms / 1.41%, 6.0 -> 443 ms / 1.54%. `tools/validate_omni_motion_profiles.py`
 re-solves these constants in CI and fails if an overshoot exceeds its cap, if a settle exceeds its
 ceiling, or if a faster release ever settles slower than a slow one.
+
+## One spring per surface
+
+| surface | spring | settle | peak | why |
+| --- | --- | --- | --- | --- |
+| drawer, tapped or flicked | 260 / 26 | 469 ms | 1.4% | heavy, lands; the same constants the gesture path uses |
+| folder open/close | direction `element` | 415-612 ms | up to 12.7% | lighter, may settle visibly |
+| app window open, home reveal | direction `screen` | 427-512 ms | up to 4.3% | the lightest thing that moves |
+| anything closing | `screen` x1.9 stiffness, x1.7 damping | 266-304 ms | under 0.6% | leaving the screen: fast, no bounce |
+
+Interpolators are built once per surface and cached; a settle scan costs 900 analytic evaluations,
+which is nothing, but it does not belong at the start of a transition on a slow phone.
+
+Two invariants are checked by `tools/validate_omni_motion_profiles.py` on every CI run: a faster
+release may never settle slower than a slow one, and the drawer's tap spring must equal the gesture
+spring's constants, because a tap and a flick on the same surface must not settle two different ways.

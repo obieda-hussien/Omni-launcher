@@ -83,9 +83,18 @@ data class OmniDirection(
      * The animator's own duration decides how fast the spring is played; that is the call site's
      * business, not the curve's.
      */
+    /**
+     * Built once per surface. Each build costs a settle scan (900 analytic evaluations); that is
+     * cheap but it does not belong at the start of a transition on a slow phone, and the result
+     * never changes for a direction.
+     */
+    private val interpolatorCache = HashMap<OmniSurface, Interpolator>()
+
     fun spatialInterpolator(surface: OmniSurface): Interpolator {
-        val spring = springFor(surface)
-        return SpringInterpolator(spring.settleMs(), spring)
+        return interpolatorCache.getOrPut(surface) {
+            val spring = springFor(surface)
+            SpringInterpolator(spring.settleMs(), spring)
+        }
     }
 
     /**
@@ -119,12 +128,11 @@ data class OmniDirection(
      * and lands without a visible bounce. Closing is the fastest thing the launcher does and the
      * one where a stray overshoot is most obvious, because the surface is leaving the screen.
      */
-    private val closeSpring: OmniSpring
-        get() = OmniSpring(screen.stiffness * 1.9f, screen.damping * 1.7f)
+    private val closeSpring: OmniSpring =
+        OmniSpring(screen.stiffness * 1.9f, screen.damping * 1.7f)
 
-    fun closeInterpolator(): Interpolator {
-        val spring = closeSpring
-        return SpringInterpolator(spring.settleMs(), spring)
+    fun closeInterpolator(): Interpolator = interpolatorCache.getOrPut(OmniSurface.APP_CLOSE) {
+        SpringInterpolator(closeSpring.settleMs(), closeSpring)
     }
 
     /**
